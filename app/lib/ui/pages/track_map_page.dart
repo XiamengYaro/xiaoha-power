@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -362,7 +364,16 @@ class _TrackMapPageState extends State<TrackMapPage> {
       backgroundColor: const Color(0xFFF2F1EE),
       body: Stack(
         children: [
-          Positioned.fill(child: WebViewWidget(controller: _controller)),
+          Positioned.fill(
+            child: WebViewWidget(
+              controller: _controller,
+              gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{
+                Factory<OneSequenceGestureRecognizer>(
+                  EagerGestureRecognizer.new,
+                ),
+              },
+            ),
+          ),
           // Loading indicator overlay
           if (!_mapReady)
             const Positioned.fill(

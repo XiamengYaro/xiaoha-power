@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../../state/app_state.dart';
-import '../auth/official_web_page.dart';
 import '../pages/report_detail_page.dart';
 
-import 'package:url_launcher/url_launcher.dart';
 
 class BatteryTab0 extends StatelessWidget {
   final AppState state;
@@ -325,64 +323,6 @@ class BatteryTab0 extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    OfficialWebPage.openSaasHash(
-                      context,
-                      title: '回收订单',
-                      hashPath:
-                          'pages/user-center/battery/recyclingOrder/index',
-                      query: {},
-                      auth: state.authService.auth,
-                    );
-                  },
-                  icon: const Icon(Icons.history_rounded, size: 16),
-                  label: const Text('回收订单', style: TextStyle(fontSize: 13)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    launchUrl(
-                      Uri.parse(
-                        'https://m.hellobike.com/h5-activity/latest/activity20211123025242243861.html?adSource=Batteryinformationpage',
-                      ),
-                      mode: LaunchMode.externalApplication,
-                    );
-                  },
-                  icon: const Icon(Icons.shopping_bag_outlined, size: 16),
-                  label: const Text('续购 / 商城', style: TextStyle(fontSize: 13)),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Center(
-          child: TextButton.icon(
-            onPressed: () {
-              OfficialWebPage.openSaasHash(
-                context,
-                title: '官方电池管理',
-                hashPath: 'pages/user-center/battery/myBatteryDetails/index',
-                query: {'batteryNo': state.currentBatteryNo},
-                auth: state.authService.auth,
-              );
-            },
-            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-            label: const Text(
-              '解绑 / 复杂售后操作（跳官方页面）',
-              style: TextStyle(fontSize: 12),
             ),
           ),
         ),
@@ -1614,37 +1554,6 @@ class _ValuationPageState extends State<ValuationPage> {
                   const Text(
                     '电池实际信息与您所知信息可能存在差异，实际检测完成后估值可能发生变化。',
                     style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  const Spacer(),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton(
-                      onPressed: () {
-                        final extra = widget.ticketId.isNotEmpty
-                            ? '&ticketId=${Uri.encodeComponent(widget.ticketId)}'
-                            : '';
-                        final path =
-                            'pages/user-center/battery/myBatteryDetails/valuation/index?batteryNo=${widget.state.currentBatteryNo}&isRecycle=${widget.hasActiveTicket ? 1 : 0}$extra';
-                        final url = '${OfficialWebPage.saasBase}#/$path';
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => OfficialWebPage(
-                              title: widget.hasActiveTicket
-                                  ? '回收进度详情'
-                                  : '发起电池回收',
-                              url: url,
-                              auth: widget.state.authService.auth,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Text(
-                        widget.hasActiveTicket
-                            ? '查看回收进度 / 管理寄回'
-                            : '去官方流程发起预约回收',
-                      ),
-                    ),
                   ),
                 ],
               ),

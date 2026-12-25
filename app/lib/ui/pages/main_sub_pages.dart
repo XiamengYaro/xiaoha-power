@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../state/app_state.dart';
 import '../tabs/battery_tabs.dart';
@@ -270,14 +269,6 @@ class ProfileMainPage extends StatelessWidget {
               '后台保活与白名单设置',
               onOpenSettings,
             ),
-            _row(Icons.shopping_bag_outlined, '续购电池 / 官方商城', '打开官方活动页', () {
-              launchUrl(
-                Uri.parse(
-                  'https://m.hellobike.com/h5-activity/latest/activity20211123025242243861.html?adSource=Batteryinformationpage',
-                ),
-                mode: LaunchMode.externalApplication,
-              );
-            }),
           ],
         ),
         const SizedBox(height: 12),
@@ -378,7 +369,6 @@ class _ValuationCard extends StatefulWidget {
 class _ValuationCardState extends State<_ValuationCard> {
   Map<String, dynamic>? _v;
   bool _loading = true;
-  Map<String, dynamic>? _ticket;
 
   @override
   void initState() {
@@ -389,15 +379,10 @@ class _ValuationCardState extends State<_ValuationCard> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await Future.wait([
-        widget.state.api.getValuation(
-          widget.state.currentBatteryNo,
-          cityCode: widget.state.cityCode,
-        ),
-        widget.state.api.queryLatestTicket(widget.state.currentBatteryNo),
-      ]);
-      _v = res[0] as Map<String, dynamic>;
-      _ticket = res[1];
+      _v = await widget.state.api.getValuation(
+        widget.state.currentBatteryNo,
+        cityCode: widget.state.cityCode,
+      );
     } catch (_) {
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -406,9 +391,6 @@ class _ValuationCardState extends State<_ValuationCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ticketId = (_ticket?['ticketId'] ?? '').toString();
-    final status = int.tryParse('${_ticket?['status'] ?? -1}') ?? -1;
-    final hasActive = ticketId.isNotEmpty && status != 2 && status != 9;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -472,37 +454,6 @@ class _ValuationCardState extends State<_ValuationCard> {
                 ? '预估检测费 ¥${_v!['testingFee']}'
                 : '电池实际信息以检测后为准',
             style: const TextStyle(color: Colors.white70, fontSize: 11),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xFF1677FF),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  _softRoute(
-                    ValuationPage(
-                      state: widget.state,
-                      ticketId: ticketId,
-                      hasActiveTicket: hasActive,
-                    ),
-                  ),
-                );
-              },
-              child: Text(
-                hasActive ? '查看回收进度' : '去发起预约回收',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            ),
           ),
         ],
       ),

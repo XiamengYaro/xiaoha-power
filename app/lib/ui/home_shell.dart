@@ -670,7 +670,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
-class _BatteryMainPage extends StatelessWidget {
+class _BatteryMainPage extends StatefulWidget {
   final AppState state;
   final ScrollController homeScroll;
   final VoidCallback onOpenMap;
@@ -681,13 +681,32 @@ class _BatteryMainPage extends StatelessWidget {
   });
 
   @override
+  State<_BatteryMainPage> createState() => _BatteryMainPageState();
+}
+
+class _BatteryMainPageState extends State<_BatteryMainPage> {
+  bool _headerCollapsed = false;
+
+  void _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return;
+    final px = n.metrics.pixels;
+    if (px > 28 && !_headerCollapsed) {
+      setState(() => _headerCollapsed = true);
+    } else if (px <= 8 && _headerCollapsed) {
+      setState(() => _headerCollapsed = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final s = state;
+    final s = widget.state;
+    final homeScroll = widget.homeScroll;
+    final onOpenMap = widget.onOpenMap;
     return DefaultTabController(
       length: 4,
       child: Column(
         children: [
-          _BatteryHeader(state: s),
+          _BatteryHeader(state: s, collapsed: _headerCollapsed),
           if (s.errorMessage != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
@@ -771,7 +790,12 @@ class _BatteryMainPage extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: TabBarView(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                _onScroll(n);
+                return false;
+              },
+              child: TabBarView(
               children: [
                 RefreshIndicator(
                   onRefresh: () => s.refreshAll(),
@@ -804,6 +828,7 @@ class _BatteryMainPage extends StatelessWidget {
                 ),
               ],
             ),
+            ),
           ),
         ],
       ),
@@ -813,7 +838,8 @@ class _BatteryMainPage extends StatelessWidget {
 
 class _BatteryHeader extends StatelessWidget {
   final AppState state;
-  const _BatteryHeader({required this.state});
+  final bool collapsed;
+  const _BatteryHeader({required this.state, this.collapsed = false});
   @override
   Widget build(BuildContext context) {
     final d = state.detail;
@@ -832,112 +858,180 @@ class _BatteryHeader extends StatelessWidget {
       reportStr =
           '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
-      child: Column(
+    final refreshBtn = InkWell(
+      onTap: state.loading ? null : () => state.refreshAll(),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  reportStr.isNotEmpty
-                      ? '上报时间 $reportStr'
-                      : (state.lastUpdatedText != null
-                            ? '更新时间：${state.lastUpdatedText}'
-                            : '正在同步数据'),
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-              ),
-              InkWell(
-                onTap: state.loading ? null : () => state.refreshAll(),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (state.loading)
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else
-                      Icon(
-                        Icons.refresh_rounded,
-                        size: 14,
-                        color: Colors.grey.shade600,
-                      ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '刷新',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: 84,
-            height: 84,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                SizedBox(
-                  width: 78,
-                  height: 78,
-                  child: CircularProgressIndicator(
-                    value: pct >= 0 ? (pct / 100.0).clamp(0.0, 1.0) : 0.0,
-                    strokeWidth: 7.5,
-                    backgroundColor: Colors.white.withValues(alpha: 0.7),
-                    valueColor: AlwaysStoppedAnimation<Color>(color),
-                  ),
-                ),
-                Icon(
-                  d.isCharging
-                      ? Icons.bolt_rounded
-                      : Icons.battery_full_rounded,
-                  color: color,
-                  size: 32,
-                ),
-              ],
+          if (state.loading)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Icon(
+              Icons.refresh_rounded,
+              size: 14,
+              color: Colors.grey.shade600,
             ),
-          ),
-          const SizedBox(height: 3),
-          RichText(
-            text: TextSpan(
-              children: [
-                const TextSpan(
-                  text: '剩余电量 ',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Color(0xFF222222),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                TextSpan(
-                  text: pct >= 0 ? '$pct%' : '--%',
-                  style: TextStyle(
-                    fontSize: 22,
-                    color: d.isCharging
-                        ? const Color(0xFF2E7D32)
-                        : const Color(0xFF111111),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
+          const SizedBox(width: 3),
           Text(
-            '型号：${d.model.isEmpty ? "-" : d.model}  ｜  编号：${state.currentBatteryNo.isEmpty ? "-" : state.currentBatteryNo}',
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            '刷新',
+            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
           ),
         ],
       ),
+    );
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: collapsed
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+              child: Row(
+                children: [
+                  Icon(
+                    d.isCharging
+                        ? Icons.bolt_rounded
+                        : Icons.battery_full_rounded,
+                    color: color,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '剩余电量 ',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade800,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  Text(
+                    pct >= 0 ? '$pct%' : '--%',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: d.isCharging
+                          ? const Color(0xFF2E7D32)
+                          : const Color(0xFF111111),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (d.isCharging) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF34C759).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        '充电中',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: Color(0xFF2E7D32),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  refreshBtn,
+                ],
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          reportStr.isNotEmpty
+                              ? '上报时间 $reportStr'
+                              : (state.lastUpdatedText != null
+                                    ? '更新时间：${state.lastUpdatedText}'
+                                    : '正在同步数据'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                      refreshBtn,
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: 84,
+                    height: 84,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 78,
+                          height: 78,
+                          child: CircularProgressIndicator(
+                            value: pct >= 0
+                                ? (pct / 100.0).clamp(0.0, 1.0)
+                                : 0.0,
+                            strokeWidth: 7.5,
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.7,
+                            ),
+                            valueColor: AlwaysStoppedAnimation<Color>(color),
+                          ),
+                        ),
+                        Icon(
+                          d.isCharging
+                              ? Icons.bolt_rounded
+                              : Icons.battery_full_rounded,
+                          color: color,
+                          size: 32,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  RichText(
+                    text: TextSpan(
+                      children: [
+                        const TextSpan(
+                          text: '剩余电量 ',
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: Color(0xFF222222),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        TextSpan(
+                          text: pct >= 0 ? '$pct%' : '--%',
+                          style: TextStyle(
+                            fontSize: 22,
+                            color: d.isCharging
+                                ? const Color(0xFF2E7D32)
+                                : const Color(0xFF111111),
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '型号：${d.model.isEmpty ? "-" : d.model}  ｜  编号：${state.currentBatteryNo.isEmpty ? "-" : state.currentBatteryNo}',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
