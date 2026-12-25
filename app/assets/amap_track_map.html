@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="stylesheet" href="https://webapi.amap.com/theme/v2.0/maps/style.css"/>
+<style>
+  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f2f1ee; }
+  .amap-logo, .amap-copyright { opacity: 0.65 !important; transform: scale(0.85); transform-origin: left bottom; }
+  .track-info-card {
+    background: rgba(255,255,255,0.97);
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.14);
+    border: 1px solid rgba(22,119,255,0.16);
+    min-width: 170px;
+    max-width: 240px;
+    font-family: -apple-system, "PingFang SC", sans-serif;
+  }
+  .track-info-title { font-size: 12px; font-weight: 700; color: #1677ff; margin-bottom: 4px; }
+  .track-info-addr { font-size: 12px; color: #333; line-height: 1.45; word-break: break-all; }
+  .track-info-meta { font-size: 11px; color: #888; margin-top: 4px; }
+  .start-badge, .end-badge {
+    width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: bold; color: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    border: 2px solid #fff;
+    font-family: -apple-system, "PingFang SC", sans-serif;
+  }
+  .start-badge { background: #1677ff; }
+  .end-badge { background: #ff4d4f; }
+  .pin-wrap { position: relative; width: 42px; height: 50px; }
+  .pin-pulse {
+    position: absolute; left: 9px; top: 25px; width: 24px; height: 24px;
+    border-radius: 50%; background: rgba(22,119,255,0.22);
+    animation: pulse 2.2s infinite ease-out;
+  }
+  @keyframes pulse {
+    0% { transform: scale(0.6); opacity: 0.85; }
+    100% { transform: scale(2.4); opacity: 0; }
+  }
+</style>
+<script src="https://webapi.amap.com/maps?v=2.0&key=6f5d688f376bd39e3f4196a595077098&plugin=AMap.Polyline,AMap.Marker,AMap.InfoWindow,AMap.Circle,AMap.Scale"></script>
+</head>
+<body>
+<div id="map"></div>
+<script>
+var map = null;
+var mapReady = false;
+var scaleControl = null;
+var bgPolyline = null;
+var mainPolyline = null;
+var markers = [];
+var pointData = [];
+var locData = null;
+var startMarker = null;
+var locMarker = null;
+var infoCardEl = null;
+var lastFitSig = '';
+var playing = false;
+var playMarker = null;
+var playIndex = 0;
+var playTimer = null;
+var currentStyle = 'amap://styles/normal';
+var satelliteLayer = null;
+var roadNetLayer = null;
+
+function postToFlutter(msg) {
+  try {
+    if (window.AmapChannel) {
+      window.AmapChannel.postMessage(JSON.stringify(msg));
+    }
+  } catch (e) {}
+}
+
+function initMap() {
+  if (typeof AMap === 'undefined') {
+    setTimeout(initMap, 300);
+    return;
+  }
+  map = new AMap.Map('map', {
+    center: [118.358554, 35.064017],
+    zoom: 15,
+    zooms: [4, 19],
+    mapStyle: currentStyle,
+    viewMode: '2D',
+    pitch: 0,
+    rotateEnable: false,
+    dragEnable: true,
+    zoomEnable: true,
+    doubleClickZoom: true,
+    scrollWheel: true,
+    touchZoom: true,
+    jogEnable: true,
+    showLabel: true
+  });
+  scaleControl = new AMap.Scale({
+    position: { bottom: '14px', left: '14px' },
+    offset: new AMap.Pixel(0, 0)
+  });
+  map.addControl(scaleControl);
+  infoCardEl = document.createElement('div');
+  infoCardEl.id = 'mapCustomInfoCard';
+  infoCardEl.style.cssText = 'display:none;position:absolute;left:50%;top:170px;transform:translateX(-50%);z-index:500;pointer-events:auto;';
+  infoCardEl.onclick = function(e) { e.stopPropagation(); infoCardEl.style.display='none'; };
+  document.getElementById('map').appendChild(infoCardEl);
+
+  map.on('complete', function() {
+    mapReady = true;
+    postToFlutter({ type: 'ready' });
+  });
+  map.on('click', function() {
+    postToFlutter({ type: 'mapClick' });
+  });
+  setTimeout(function() {
+    if (!mapReady) {
+      mapReady = true;
+      postToFlutter({ type: 'ready' });
+    }
+  }, 2500);
+}
+initMap();
+
+function clearOverlays() {
+  if (!map) return;
+  stopPlay();
+  if (bgPolyline) { map.remove(bgPolyline); bgPolyline = null; }
+  if (mainPolyline) { map.remove(mainPolyline); mainPolyline = null; }
+  if (markers.length > 0) { map.remove(markers); markers = []; }
+  if (startMarker) { map.remove(startMarker); startMarker = null; }
+  if (locMarker) { map.remove(locMarker); locMarker = null; }
+  if (infoCardEl) infoCardEl.style.display = 'none';
+}
+
+function makePinContent() {
+  return '<div class="pin-wrap"><div class="pin-pulse"></div>' +
+    '<svg width="38" height="48" viewBox="0 0 38 48" style="position:absolute;left:2px;top:0;">' +
+    '<path d="M19 1C8.5 1 1 8.7 1 18.4C1 31.5 19 47 19 47C19 47 37 31.5 37 18.4C37 8.7 29.5 1 19 1Z" fill="#1677FF" stroke="#ffffff" stroke-width="2.5"/>' +
+    '<circle cx="19" cy="18.5" r="6.5" fill="#ffffff"/></svg></div>';
+}
+
+function renderData(payloadStr) {
+  var p;
+  try { p = (typeof payloadStr === 'string') ? JSON.parse(payloadStr) : payloadStr; } catch (e) { return; }
+  if (!map) { setTimeout(function() { renderData(p); }, 300); return; }
+
+  clearOverlays();
+  pointData = p.tracks || [];
+  locData = p.location || null;
+
+  var latlngs = [];
+  for (var i = 0; i < pointData.length; i++) {
+    latlngs.push([pointData[i].lng, pointData[i].lat]);
+  }
+
+  if (latlngs.length >= 2) {
+    bgPolyline = new AMap.Polyline({
+      path: latlngs,
+      strokeColor: '#ffffff',
+      strokeOpacity: 0.92,
+      strokeWeight: 12,
+      strokeStyle: 'solid',
+      lineJoin: 'round',
+      lineCap: 'round',
+      showDir: false,
+      zIndex: 40
+    });
+    mainPolyline = new AMap.Polyline({
+      path: latlngs,
+      strokeColor: p.color || '#1677FF',
+      strokeOpacity: 0.95,
+      strokeWeight: 7,
+      strokeStyle: 'solid',
+      lineJoin: 'round',
+      lineCap: 'round',
+      showDir: true,
+      dirColor: '#ffffff',
+      dirSize: 10,
+      zIndex: 50
+    });
+    mainPolyline.on('click', function(e) {
+      showClosestTrack(e.lnglat.getLng(), e.lnglat.getLat());
+    });
+    map.add([bgPolyline, mainPolyline]);
+
+    var step = Math.max(1, Math.floor(pointData.length / 16));
+    for (var j = 1; j < pointData.length - 1; j += step) {
+      (function(idx) {
+        var m = new AMap.CircleMarker({
+          center: [pointData[idx].lng, pointData[idx].lat],
+          radius: 4.5,
+          strokeColor: p.color || '#1677FF',
+          strokeWeight: 2,
+          strokeOpacity: 1,
+          fillColor: '#ffffff',
+          fillOpacity: 1,
+          zIndex: 60,
+          cursor: 'pointer'
+        });
+        m.on('click', function() { onPointClick(idx); });
+        markers.push(m);
+      })(j);
+    }
+    map.add(markers);
+
+    var s = pointData[0];
+    startMarker = new AMap.Marker({
+      position: [s.lng, s.lat],
+      content: '<div class="start-badge">起</div>',
+      offset: new AMap.Pixel(-12, -12),
+      zIndex: 80
+    });
+    startMarker.on('click', function() { onPointClick(0); });
+    map.add(startMarker);
+  }
+
+  var target = locData;
+  if (!target && pointData.length > 0) {
+    var lastP = pointData[pointData.length - 1];
+    target = { lat: lastP.lat, lng: lastP.lng, time: lastP.time, address: '轨迹终点' };
+  }
+  if (target) {
+    locMarker = new AMap.Marker({
+      position: [target.lng, target.lat],
+      content: makePinContent(),
+      offset: new AMap.Pixel(-19, -44),
+      zIndex: 110
+    });
+    locMarker.on('click', function() {
+      showInfo(target.lng, target.lat, '当前上报位置', formatTime(target.time), target.address || '');
+    });
+    map.add(locMarker);
+  }
+
+  var sig = p.fitSig || '';
+  var shouldFit = p.forceFit || (sig !== '' && sig !== lastFitSig);
+  if (shouldFit) {
+    lastFitSig = sig;
+    if (latlngs.length >= 2) {
+      // Compute geographic span; avoid zooming too close when track is compact
+      var minLng = 999, maxLng = -999, minLat = 999, maxLat = -999;
+      for (var k = 0; k < latlngs.length; k++) {
+        minLng = Math.min(minLng, latlngs[k][0]);
+        maxLng = Math.max(maxLng, latlngs[k][0]);
+        minLat = Math.min(minLat, latlngs[k][1]);
+        maxLat = Math.max(maxLat, latlngs[k][1]);
+      }
+      if (target) {
+        minLng = Math.min(minLng, target.lng); maxLng = Math.max(maxLng, target.lng);
+        minLat = Math.min(minLat, target.lat); maxLat = Math.max(maxLat, target.lat);
+      }
+      var fitPts = [];
+      for (var m = 0; m < latlngs.length; m++) { fitPts.push(new AMap.LngLat(latlngs[m][0], latlngs[m][1])); }
+      if (target) fitPts.push(new AMap.LngLat(target.lng, target.lat));
+      try {
+        map.setFitView(fitPts, false, [155, 90, 285, 40], 15);
+      } catch (e) {
+        var cLng = (minLng + maxLng) / 2, cLat = (minLat + maxLat) / 2;
+        map.setZoomAndCenter(15, [cLng, cLat], false, 350);
+      }
+    } else if (target) {
+      map.setZoomAndCenter(15, [target.lng, target.lat], false, 300);
+    }
+  }
+}
+
+function showClosestTrack(lng, lat) {
+  if (pointData.length === 0) return;
+  var bestIdx = 0, bestD = Infinity;
+  for (var i = 0; i < pointData.length; i++) {
+    var dx = pointData[i].lng - lng, dy = pointData[i].lat - lat;
+    var d = dx*dx + dy*dy;
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+  onPointClick(bestIdx);
+}
+
+function formatTime(t) {
+  if (!t) return '';
+  if (typeof t === 'string' && t.indexOf('-') >= 0) return t;
+  var n = Number(t);
+  if (!n) return String(t);
+  if (n < 10000000000) n = n * 1000;
+  var d = new Date(n);
+  function pad(x) { return x < 10 ? '0' + x : '' + x; }
+  return pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function showInfo(lng, lat, title, timeText, addr) {
+  var html = '<div class="track-info-card">' +
+    '<div class="track-info-title">' + (title || '轨迹点') + '</div>' +
+    '<div class="track-info-addr" id="infoAddrText">' + (addr || '正在解析地址...') + '</div>' +
+    '<div class="track-info-meta">' + (timeText || '') + '</div></div>';
+  if (infoCardEl) {
+    infoCardEl.innerHTML = html;
+    infoCardEl.style.display = 'block';
+    if (map && map.lngLatToContainer) {
+      try {
+        var px = map.lngLatToContainer(new AMap.LngLat(lng, lat));
+        var left = px.getX();
+        var top = px.getY() - 120;
+        if (top < 165) top = px.getY() + 45;
+        infoCardEl.style.left = left + 'px';
+        infoCardEl.style.top = top + 'px';
+        infoCardEl.style.transform = 'translateX(-50%)';
+      } catch (e) {}
+    }
+  }
+}
+
+function onPointClick(idx) {
+  var p = pointData[idx];
+  if (!p) return;
+  var label = (idx === 0) ? '起点' : (idx === pointData.length - 1 ? '轨迹末点' : '轨迹点 #' + (idx + 1));
+  showInfo(p.lng, p.lat, label, formatTime(p.time), '');
+  postToFlutter({ type: 'pointClick', index: idx, lat: p.lat, lng: p.lng });
+}
+
+function updateInfoAddress(address) {
+  var el = document.getElementById('infoAddrText');
+  if (el) el.textContent = address;
+}
+
+function focusLocation() {
+  if (!map || !locData) return;
+  map.panTo([locData.lng, locData.lat], 350); map.setZoom(16, false, 350);
+}
+
+function focusTrack() {
+  if (!map) return;
+  lastFitSig = '__manual__';
+  if (pointData.length >= 2) {
+    var pts = pointData.map(function(p) { return new AMap.LngLat(p.lng, p.lat); });
+    try {
+      map.setFitView(pts, false, [155, 90, 285, 40], 15);
+    } catch (e) {
+      map.setZoom(15);
+    }
+  } else if (locData) {
+    map.setZoomAndCenter(15, [locData.lng, locData.lat], false, 300);
+  }
+}
+
+function zoomBy(delta) {
+  if (!map) return;
+  if (delta > 0) map.zoomIn(); else map.zoomOut();
+}
+
+function setMapStyle(styleKey) {
+  if (!map) return;
+  if (satelliteLayer) { map.remove(satelliteLayer); satelliteLayer = null; }
+  if (roadNetLayer) { map.remove(roadNetLayer); roadNetLayer = null; }
+  if (styleKey === 'satellite') {
+    map.setMapStyle('amap://styles/normal');
+    satelliteLayer = new AMap.TileLayer.Satellite();
+    roadNetLayer = new AMap.TileLayer.RoadNet();
+    map.add([satelliteLayer, roadNetLayer]);
+  } else if (styleKey === 'whitesmoke') {
+    map.setMapStyle('amap://styles/whitesmoke');
+  } else {
+    map.setMapStyle('amap://styles/normal');
+  }
+  currentStyle = styleKey;
+}
+
+function togglePlay() {
+  if (playing) { stopPlay(); return false; }
+  if (pointData.length < 2) return false;
+  playing = true;
+  playIndex = 0;
+  if (!playMarker) {
+    playMarker = new AMap.Marker({
+      position: [pointData[0].lng, pointData[0].lat],
+      content: '<div style="width:22px;height:22px;border-radius:50%;background:#FF6A00;border:3px solid #fff;box-shadow:0 2px 8px rgba(255,106,0,0.55);"></div>',
+      offset: new AMap.Pixel(-11, -11),
+      zIndex: 150
+    });
+    map.add(playMarker);
+  }
+  playMarker.show();
+  var stepMs = Math.max(20, Math.floor(1800 / pointData.length));
+  playTimer = setInterval(function() {
+    if (!playing || playIndex >= pointData.length) {
+      stopPlay();
+      postToFlutter({ type: 'playEnd' });
+      return;
+    }
+    var pt = pointData[playIndex];
+    playMarker.setPosition([pt.lng, pt.lat]);
+    postToFlutter({ type: 'playTick', index: playIndex, time: formatTime(pt.time) });
+    playIndex++;
+  }, stepMs);
+  return true;
+}
+
+function stopPlay() {
+  playing = false;
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  if (playMarker) playMarker.hide();
+}
+</script>
+</body>
+</html>
